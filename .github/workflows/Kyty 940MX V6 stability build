@@ -1,4 +1,4 @@
-name: Kyty 940MX experimental build
+name: Kyty 940MX V6 stability build
 
 # Derived from the original U59 Windows build at ae4473d.
 # This manually triggered workflow applies an embedded source patch, compiles,
@@ -169,6 +169,44 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Patch application failed' }
           git diff --stat
 
+      - name: Apply V6 stability patch
+        shell: pwsh
+        run: |
+          $patch = Join-Path $env:RUNNER_TEMP 'legacy-stability.patch'
+          $encoded = @'
+          ZGlmZiAtLWdpdCBhL3NyYy9ncmFwaGljcy9wcmVzZW50YXRpb24vd2luZG93L3Z1bGthbldpbmRvdy5jcHAgYi9zcmMvZ3JhcGhpY3MvcHJl
+          c2VudGF0aW9uL3dpbmRvdy92dWxrYW5XaW5kb3cuY3BwCi0tLSBhL3NyYy9ncmFwaGljcy9wcmVzZW50YXRpb24vd2luZG93L3Z1bGthbldp
+          bmRvdy5jcHAKKysrIGIvc3JjL2dyYXBoaWNzL3ByZXNlbnRhdGlvbi93aW5kb3cvdnVsa2FuV2luZG93LmNwcApAQCAtNzA0LDYgKzcwNCwx
+          MSBAQAogCS8vIFlvdGVpIG1lbnUgYWZ0ZXIgNjUgczsgd2l0aCBLWVRZX1NJREVfUVVFVUU9MCBpdCByYW4gY2xlYW4gKFBoYXNlIEEgcmQx
+          L3JkMikuCiAJLy8gS1lUWV9TSURFX1FVRVVFPTEgc3RpbGwgdHVybnMgaXQgb24uCiAJY29uc3QgYm9vbCBzaWRlX3F1ZXVlX3JlcXVlc3Rl
+          ZCA9IFtdIHsKKwkJY29uc3QgYXV0byogc3RhYmxlID0gc3RkOjpnZXRlbnYoIktZVFlfTEVHQUNZX1NUQUJJTElUWSIpOworCQlpZiAoc3Rh
+          YmxlICE9IG51bGxwdHIgJiYgc3RkOjpzdHJjbXAoc3RhYmxlLCAiMSIpID09IDApIHsKKwkJCXN0ZDo6cHJpbnRmKCJLeXR5IFY2IHN0YWJp
+          bGl0eTogc2hhcmVkIGdyYXBoaWNzIHF1ZXVlOyBzZXBhcmF0ZSB1cGxvYWQgYW5kIHN1Ym1pc3Npb24gYnJva2VyIGRpc2FibGVkXG4iKTsK
+          KwkJCXJldHVybiBmYWxzZTsKKwkJfQogCQljb25zdCBhdXRvKiB2YWx1ZSA9IHN0ZDo6Z2V0ZW52KCJLWVRZX1NJREVfUVVFVUUiKTsKIAkJ
+          aWYgKHZhbHVlID09IG51bGxwdHIpIHsKIAkJCXJldHVybiAhQ29uZmlnOjpSZW5kZXJEb2NFbmFibGVkKCk7CmRpZmYgLS1naXQgYS9zcmMv
+          Z3JhcGhpY3MvaG9zdF9ncHUvcmVuZGVyZXIvY2FjaGUvdXBsb2FkRG1hLmNwcCBiL3NyYy9ncmFwaGljcy9ob3N0X2dwdS9yZW5kZXJlci9j
+          YWNoZS91cGxvYWREbWEuY3BwCi0tLSBhL3NyYy9ncmFwaGljcy9ob3N0X2dwdS9yZW5kZXJlci9jYWNoZS91cGxvYWREbWEuY3BwCisrKyBi
+          L3NyYy9ncmFwaGljcy9ob3N0X2dwdS9yZW5kZXJlci9jYWNoZS91cGxvYWREbWEuY3BwCkBAIC0zNyw3ICszNyw4IEBACiB9IC8vIG5hbWVz
+          cGFjZQogCiBib29sIFVwbG9hZERtYVJlcXVlc3RlZCgpIHsKLQlzdGF0aWMgY29uc3QgYm9vbCByZXF1ZXN0ZWQgPSBFbnZVNjQoIktZVFlf
+          VVBMT0FEX0RNQSIsIDEpICE9IDA7CisJc3RhdGljIGNvbnN0IGJvb2wgcmVxdWVzdGVkID0gRW52VTY0KCJLWVRZX0xFR0FDWV9TVEFCSUxJ
+          VFkiLCAwKSAhPSAxICYmCisJICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgRW52VTY0KCJLWVRZX1VQTE9BRF9ETUEiLCAxKSAhPSAw
+          OwogCXJldHVybiByZXF1ZXN0ZWQ7CiB9CiAKZGlmZiAtLWdpdCBhL3NyYy9ncmFwaGljcy9ob3N0X2dwdS9xdWV1ZVN1Ym1pc3Npb24uY3Bw
+          IGIvc3JjL2dyYXBoaWNzL2hvc3RfZ3B1L3F1ZXVlU3VibWlzc2lvbi5jcHAKLS0tIGEvc3JjL2dyYXBoaWNzL2hvc3RfZ3B1L3F1ZXVlU3Vi
+          bWlzc2lvbi5jcHAKKysrIGIvc3JjL2dyYXBoaWNzL2hvc3RfZ3B1L3F1ZXVlU3VibWlzc2lvbi5jcHAKQEAgLTExOSw3ICsxMTksOSBAQAog
+          CW1fZ3JhcGhpY3MgICAgPSAmZ3JhcGhpY3M7CiAJbV9pbml0aWFsaXplZCA9IHRydWU7CiAJY29uc3QgYXV0byogbW9kZSA9IHN0ZDo6Z2V0
+          ZW52KCJLWVRZX1NVQk1JU1NJT05fTU9ERSIpOwotCW1fZW5hYmxlZCA9IG1vZGUgIT0gbnVsbHB0ciAmJiBzdGQ6OnN0cmNtcChtb2RlLCAi
+          cXVldWVkIikgPT0gMDsKKwljb25zdCBhdXRvKiBzdGFibGUgPSBzdGQ6OmdldGVudigiS1lUWV9MRUdBQ1lfU1RBQklMSVRZIik7CisJbV9l
+          bmFibGVkID0gIShzdGFibGUgIT0gbnVsbHB0ciAmJiBzdGQ6OnN0cmNtcChzdGFibGUsICIxIikgPT0gMCkgJiYKKwkgICAgICAgICAgICBt
+          b2RlICE9IG51bGxwdHIgJiYgc3RkOjpzdHJjbXAobW9kZSwgInF1ZXVlZCIpID09IDA7CiAJY29uc3QgYXV0byogY29hbGVzY2UgPSBzdGQ6
+          OmdldGVudigiS1lUWV9TVUJNSVNTSU9OX0NPQUxFU0NFIik7CiAJbV9jb2FsZXNjZSA9IG1fZW5hYmxlZCAmJiBjb2FsZXNjZSAhPSBudWxs
+          cHRyICYmIHN0ZDo6c3RyY21wKGNvYWxlc2NlLCAiMSIpID09IDA7CiAJaWYgKG1fZW5hYmxlZCkgewo=
+          '@
+          [IO.File]::WriteAllBytes($patch, [Convert]::FromBase64String($encoded))
+          git apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw 'V6 patch check failed' }
+          git apply $patch
+          if ($LASTEXITCODE -ne 0) { throw 'V6 patch application failed' }
+
       - name: Set up Visual Studio
         uses: ilammy/msvc-dev-cmd@v1
 
@@ -296,6 +334,6 @@ jobs:
       - name: Upload experimental executable
         uses: actions/upload-artifact@v4
         with:
-          name: Kyty-940MX-experimental
+          name: Kyty-940MX-V6-stability
           path: legacy-output/kyty_emulator.exe
           if-no-files-found: error
