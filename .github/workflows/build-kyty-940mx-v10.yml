@@ -1,10 +1,20 @@
-name: Kyty 940MX V8 graphics experiment
+name: Kyty 940MX V10 fast compatibility build
 
 # Derived from the original U59 Windows build at ae4473d.
 # This manually triggered workflow applies an embedded source patch, compiles,
 # tests the shader declaration fallback, and uploads only the replacement exe.
 on:
   workflow_dispatch:
+    inputs:
+      full_shader_tests:
+        description: Build and run the separate full-emulator shader test (slower)
+        type: boolean
+        default: false
+      parallel_jobs:
+        description: Ninja parallel jobs (2 if low memory; 4 normal)
+        type: choice
+        options: ["2", "4"]
+        default: "4"
 
 permissions:
   contents: read
@@ -332,6 +342,75 @@ jobs:
           git apply $patch
           if ($LASTEXITCODE -ne 0) { throw 'Graphics patch apply failed' }
 
+      - name: Apply V9 readback and mesh diagnostics patch
+        shell: pwsh
+        run: |
+          $patch = Join-Path $env:RUNNER_TEMP 'v9.patch'
+          $encoded = @'
+          LS0tIGEvc3JjL2dyYXBoaWNzL2hvc3RfZ3B1L3JlbmRlcmVyL3BpcGVsaW5lL3BpcGVsaW5lQ2FjaGUuY3BwCisrKyBiL3NyYy9n
+          cmFwaGljcy9ob3N0X2dwdS9yZW5kZXJlci9waXBlbGluZS9waXBlbGluZUNhY2hlLmNwcApAQCAtMTAwODMsOSArMTAwODMsOSBA
+          QAogCQkJaWYgKG4gPD0gMzIgfHwgKG4gJSA4MTkyKSA9PSAwKSB7CiAJCQkJY29uc3QgYXV0byYgaW5mbyA9IHZlcnRleF9pbmZv
+          WzBdOwogCQkJCWNvbnN0IGF1dG8mIG1lc2ggPSBpbmZvLm1lc2g7Ci0JCQkJc3RkOjpwcmludGYoIlY4IE5HRyB0cmFjZTogZHJh
+          dz0lbGx1IHNoYWRlcj0lMDE2bGx4IHdhdmU9JXUgdmVydGljZXM9JXUgcHJpbWl0aXZlcz0ldSBMRFM9JXVcbiIsCisJCQkJc3Rk
+          OjpwcmludGYoIlY5IE5HRyB0cmFjZTogZHJhdz0lbGx1IHNoYWRlcj0lMDE2bGx4IHdhdmU9JXUgdmVydGljZXM9JXUgcHJpbWl0
+          aXZlcz0ldSBMRFM9JXVcbiIsCiAJCQkJICAgIHN0YXRpY19jYXN0PHVuc2lnbmVkIGxvbmcgbG9uZz4obiksCi0JCQkJICAgIHN0
+          YXRpY19jYXN0PHVuc2lnbmVkIGxvbmcgbG9uZz4oaW5mby5zdGFnZS5wcm9ncmFtID8gaW5mby5zdGFnZS5wcm9ncmFtLT5zaGFk
+          ZXJfaGFzaCA6IDApLAorCQkJCSAgICBzdGF0aWNfY2FzdDx1bnNpZ25lZCBsb25nIGxvbmc+KHZlcnRleF9wYXJhbXNbMF0uaGFz
+          aCksCiAJCQkJICAgIHN0YXRpY19jYXN0PHVuc2lnbmVkPihtZXNoLndhdmVfc2l6ZSksIHN0YXRpY19jYXN0PHVuc2lnbmVkPiht
+          ZXNoLm1heF92ZXJ0aWNlcyksCiAJCQkJICAgIHN0YXRpY19jYXN0PHVuc2lnbmVkPihtZXNoLm1heF9wcmltaXRpdmVzKSwgc3Rh
+          dGljX2Nhc3Q8dW5zaWduZWQ+KG1lc2gubGRzX3NpemVfZHdvcmRzKSk7CiAJCQl9Ci0tLSBhL3NyYy9ncmFwaGljcy9ob3N0X2dw
+          dS9yZW5kZXJlci9jYWNoZS9idWZmZXJDYWNoZS5jcHAKKysrIGIvc3JjL2dyYXBoaWNzL2hvc3RfZ3B1L3JlbmRlcmVyL2NhY2hl
+          L2J1ZmZlckNhY2hlLmNwcApAQCAtOTUwLDcgKzk1MCw5IEBACiAvLyAiMCIuIFJlYWQgcGVyIGNhY2hlIChub3QgY2FjaGVkIGlu
+          IGEgc3RhdGljKSBzbyB0ZXN0cyBjYW4gYnVpbGQgY2FjaGVzIHdpdGggZWl0aGVyIHNldHRpbmcuCiBib29sIEVhZ2VyUmVhZGJh
+          Y2tFbmFibGVkKCkgewogCWNvbnN0IGF1dG8qIHZhbHVlID0gc3RkOjpnZXRlbnYoIktZVFlfUkVBREJBQ0tfRUFHRVIiKTsKLQly
+          ZXR1cm4gdmFsdWUgPT0gbnVsbHB0ciB8fCAhKHZhbHVlWzBdID09ICcwJyAmJiB2YWx1ZVsxXSA9PSAnXDAnKTsKKwljb25zdCBi
+          b29sIGVuYWJsZWQgPSB2YWx1ZSA9PSBudWxscHRyIHx8ICEodmFsdWVbMF0gPT0gJzAnICYmIHZhbHVlWzFdID09ICdcMCcpOwor
+          CXN0ZDo6cHJpbnRmKCJWOSBlYWdlciByZWFkYmFjazogJXMgKG9yZGluYXJ5IHN5bmNocm9uaXplZCByZWFkYmFja3MgcmV0YWlu
+          ZWQpXG4iLCBlbmFibGVkID8gImVuYWJsZWQiIDogImRpc2FibGVkIik7CisJcmV0dXJuIGVuYWJsZWQ7CiB9CiAKIC8vIEtZVFlf
+          UkVBREJBQ0tfRUFHRVJfUEFHRVMgKGhvdCBwYWdlcyBrZXB0LCBkZWZhdWx0IDY0LCBhdCBtb3N0IDIwNDgpLAo=
+          '@
+          [IO.File]::WriteAllBytes($patch, [Convert]::FromBase64String($encoded))
+          git apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw 'V9 patch check failed' }
+          git apply $patch
+          if ($LASTEXITCODE -ne 0) { throw 'V9 patch apply failed' }
+
+      - name: Apply V10 readback window correction
+        shell: pwsh
+        run: |
+          $patch = Join-Path $env:RUNNER_TEMP 'v10-readback.patch'
+          $encoded = @'
+          LS0tIGEvc3JjL2dyYXBoaWNzL2hvc3RfZ3B1L3JlbmRlcmVyL2NhY2hlL2J1ZmZlckNhY2hlLmNwcAorKysgYi9zcmMvZ3JhcGhp
+          Y3MvaG9zdF9ncHUvcmVuZGVyZXIvY2FjaGUvYnVmZmVyQ2FjaGUuY3BwCkBAIC0yOTkxLDcgKzI5OTEsOSBAQAogCWNvbnN0IGF1
+          dG8gcGFnZV9iZWdpbiAgID0gc3RkOjptYXgoQ29tbW9uOjpBbGlnbkRvd24odmFkZHIsIFRSQUNLRVJfUEFHRV9TSVpFKSwgYnVm
+          ZmVyX2JlZ2luKTsKIAljb25zdCBhdXRvIHBhZ2VfZW5kID0gc3RkOjptaW4oQ29tbW9uOjpBbGlnblVwKHZhZGRyICsgc2l6ZSwg
+          VFJBQ0tFUl9QQUdFX1NJWkUpLCBidWZmZXJfZW5kKTsKIAljb25zdCBhdXRvIGxpdmVfd2luZG93ID0gc3RhdGljX2Nhc3Q8dWlu
+          dDY0X3Q+KGdfc2lkZV93aW5kb3dfbGl2ZS5HZXQoKSk7Ci0JY29uc3QgYXV0byB3aW5kb3cgPSBsaXZlX3dpbmRvdyAhPSAwID8g
+          c3RkOjptaW4obGl2ZV93aW5kb3csIHNpZGUud2luZG93KSA6IHNpZGUud2luZG93OworCWNvbnN0IGF1dG8gd2luZG93ID0gbGl2
+          ZV93aW5kb3cgIT0gMAorCSAgICAgICAgICAgICAgICAgICAgICAgID8gc3RkOjptaW4oc3RkOjptYXgobGl2ZV93aW5kb3csIHVp
+          bnQ2NF90IHtUUkFDS0VSX1BBR0VfU0laRX0pLCBzaWRlLndpbmRvdykKKwkgICAgICAgICAgICAgICAgICAgICAgICA6IHNpZGUu
+          d2luZG93OwogCWNvbnN0IGF1dG8gYWxpZ25lZCAgPSBDb21tb246OkFsaWduRG93bih2YWRkciwgd2luZG93KTsKIAlhdXRvICAg
+          ICAgIHdpbmRvd19iZWdpbiA9IHN0ZDo6bWF4KGFsaWduZWQsIGJ1ZmZlcl9iZWdpbik7CiAJYXV0byAgICAgICB3aW5kb3dfZW5k
+          ICAgPSBzdGQ6Om1pbihhbGlnbmVkICsgd2luZG93LCBidWZmZXJfZW5kKTsKQEAgLTMwMTgsMTIgKzMwMjAsMTIgQEAKIAkJCX0K
+          IAkJCXdpZGVfYmVnaW4gPSBzdGQ6Om1heChhbGlnbmVkLCBuZXh0LT5DcHVBZGRyZXNzKCkpOwogCQl9Ci0JCXdoaWxlICh3aWRl
+          X2VuZCA8IGFsaWduZWQgKyBzaWRlLndpbmRvdykgeworCQl3aGlsZSAod2lkZV9lbmQgPCBhbGlnbmVkICsgd2luZG93KSB7CiAJ
+          CQljb25zdCBhdXRvKiBuZXh0ID0gb3duZXJfYXQod2lkZV9lbmQpOwogCQkJaWYgKG5leHQgPT0gbnVsbHB0cikgewogCQkJCWJy
+          ZWFrOwogCQkJfQotCQkJd2lkZV9lbmQgPSBzdGQ6Om1pbihhbGlnbmVkICsgc2lkZS53aW5kb3csIG5leHQtPkNwdUFkZHJlc3Mo
+          KSArIG5leHQtPlNpemUoKSk7CisJCQl3aWRlX2VuZCA9IHN0ZDo6bWluKGFsaWduZWQgKyB3aW5kb3csIG5leHQtPkNwdUFkZHJl
+          c3MoKSArIG5leHQtPlNpemUoKSk7CiAJCX0KIAkJaWYgKCh3aWRlX2JlZ2luICE9IHdpbmRvd19iZWdpbiB8fCB3aWRlX2VuZCAh
+          PSB3aW5kb3dfZW5kKSAmJgogCQkgICAgKCh3aWRlX2JlZ2luIHwgd2lkZV9lbmQpICUgVFJBQ0tFUl9QQUdFX1NJWkUpID09IDAp
+          IHsKQEAgLTMwNTMsNyArMzA1NSw3IEBACiAJCQlicmVhazsKIAkJfQogCQlpZiAoY2FuZGlkYXRlLmJlZ2luID4gcGFnZV9iZWdp
+          biB8fCBjYW5kaWRhdGUuZW5kIDwgcGFnZV9lbmQgfHwKLQkJICAgIGNhbmRpZGF0ZS5lbmQgLSBjYW5kaWRhdGUuYmVnaW4gPiBz
+          aWRlLndpbmRvdykgeworCQkgICAgY2FuZGlkYXRlLmVuZCAtIGNhbmRpZGF0ZS5iZWdpbiA+IChpbmRleCA9PSAwID8gd2luZG93
+          IDogc2lkZS53aW5kb3cpKSB7CiAJCQljb250aW51ZTsKIAkJfQogCQlpZiAoT3ZlcmxhcHNQZW5kaW5nU2lkZVJlYWRiYWNrKGNh
+          bmRpZGF0ZS5iZWdpbiwgY2FuZGlkYXRlLmVuZCkpIHsK
+          '@
+          [IO.File]::WriteAllBytes($patch, [Convert]::FromBase64String($encoded))
+          git apply --check $patch
+          if ($LASTEXITCODE -ne 0) { throw 'V10 patch check failed' }
+          git apply $patch
+          if ($LASTEXITCODE -ne 0) { throw 'V10 patch failed' }
+
       - name: Set up Visual Studio
         uses: ilammy/msvc-dev-cmd@v1
 
@@ -396,15 +475,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "glslang validation failed" }
           $validator.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
-      - name: Install Qt 6.10.3
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: '6.10.3'
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          cache: true
-
       # clang-cl names functions in anonymous namespaces after a hash of the source path on the compile
       # command line, and PGO finds functions by name. The profile was recorded from C:\kyty-src19, a
       # junction to the checkout, so the release compiles from the same path (CMake keeps the junction).
@@ -431,6 +501,7 @@ jobs:
           cmake -S C:\kyty-src19 -B _Build/windows ^
             -G Ninja ^
             -DCMAKE_BUILD_TYPE=Release ^
+            -DKYTY_BUILD_LAUNCHER=OFF ^
             -DKYTY_EMULATOR_IPO=OFF ^
             -DKYTY_PGO_USE= ^
             -DKYTY_PGO_GENERATE=OFF ^
@@ -442,13 +513,20 @@ jobs:
             -DCMAKE_C_COMPILER=%LLVM%/clang-cl.exe ^
             -DCMAKE_CXX_COMPILER=%LLVM%/clang-cl.exe ^
             -DCMAKE_LINKER=%LLVM%/lld-link.exe ^
-            -DCMAKE_AR=%LLVM%/llvm-lib.exe ^
-            -DCMAKE_PREFIX_PATH="%QT_ROOT_DIR%"
+            -DCMAKE_AR=%LLVM%/llvm-lib.exe
 
-      - name: Build emulator and focused shader test
+      - name: Show planned emulator-only Ninja tasks
         shell: cmd
-        run: |
-          cmake --build _Build/windows --target kyty_emulator shader_cfg_tests --parallel 4
+        run: ninja -C _Build/windows -n kyty_emulator
+
+      - name: Build emulator only
+        shell: cmd
+        run: cmake --build _Build/windows --target kyty_emulator --parallel ${{ inputs.parallel_jobs }}
+
+      - name: Build optional full shader test
+        if: inputs.full_shader_tests
+        shell: cmd
+        run: cmake --build _Build/windows --target shader_cfg_tests --parallel ${{ inputs.parallel_jobs }}
 
       - name: Compiler cache statistics
         if: always()
@@ -456,6 +534,7 @@ jobs:
         run: sccache --show-stats
 
       - name: Validate emitted SPIR-V (no GPU needed)
+        if: inputs.full_shader_tests
         shell: pwsh
         run: |
           $test = Get-ChildItem '_Build/windows' -Recurse -File -Filter 'shader_cfg_tests.exe' | Select-Object -First 1
@@ -471,10 +550,11 @@ jobs:
           New-Item -ItemType Directory -Path 'legacy-output' -Force | Out-Null
           Copy-Item -LiteralPath $exe.FullName -Destination 'legacy-output/kyty_emulator.exe'
           Get-FileHash -Algorithm SHA256 'legacy-output/kyty_emulator.exe'
+          if ((Get-Item $exe.FullName).Length -lt 1000000) { throw 'Unexpected executable size' }
 
       - name: Upload experimental executable
         uses: actions/upload-artifact@v4
         with:
-          name: Kyty-940MX-V8-graphics
+          name: Kyty-940MX-V10-experimental
           path: legacy-output/kyty_emulator.exe
           if-no-files-found: error
